@@ -1,0 +1,11 @@
+{
+  "name": "saasauto",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "test:e2e": "node e2e/run.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.0"
+  }
+}

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>État des lieux — prototype A/B</title>
+<style>
+*{box-sizing:border-box;margin:0}body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#0f172a}
+header.bar{max-width:460px;margin:0 auto;padding:14px 14px 8px;display:flex;gap:8px;align-items:center}
+header.bar .t{color:#e2e8f0;font-size:13px;font-weight:700;margin-right:auto}
+.sw{display:flex;background:#1e293b;border-radius:999px;padding:3px}
+.sw button{border:0;background:transparent;color:#94a3b8;padding:8px 14px;border-radius:999px;font-weight:800;cursor:pointer;font-size:13px}
+.sw button.on{background:#fff;color:#0f172a}
+.phone{max-width:430px;height:844px;max-height:92vh;margin:6px auto 20px;background:#f8fafc;border-radius:36px;overflow:hidden;position:relative;display:flex;flex-direction:column;box-shadow:0 24px 60px #0008}
+@media(max-width:480px){.phone{border-radius:0;max-height:100dvh;height:100dvh;margin:0}}
+.top{background:#fff;padding:14px 16px 10px;border-bottom:1px solid #e2e8f0}
+.kicker{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#64748b;font-weight:800}
+.veh{font-size:20px;font-weight:900;line-height:1.15}.sub{font-size:13px;color:#64748b;margin-top:2px}
+.meta{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.pill{font-size:11px;font-weight:800;background:#eff6ff;color:#1d4ed8;border-radius:999px;padding:4px 8px}
+.pill.warn{background:#fef3c7;color:#92400e}.pill.ok{background:#dcfce7;color:#166534}
+.prog{height:8px;background:#e2e8f0;border-radius:99px;margin-top:10px;overflow:hidden}
+.prog i{display:block;height:100%;background:#2563eb;transition:.3s}
+/* A */
+.carwrap{padding:16px 12px 4px;background:linear-gradient(#eff6ff,#f8fafc)}
+.carwrap p.hint{text-align:center;font-size:13px;color:#475569;margin-bottom:6px}
+svg.car{width:min(250px,68%);height:auto;display:block;margin:0 auto}
+.zone{cursor:pointer}.zone rect,.zone path{fill:#dbeafe;stroke:#2563eb;stroke-width:2}
+.zone.done rect,.zone.done path{fill:#dcfce7;stroke:#16a34a}
+.zone.bad rect,.zone.bad path{fill:#fee2e2;stroke:#dc2626}
+.zone.sel rect,.zone.sel path{stroke:#0f172a;stroke-width:3.5}
+.zone text{font-size:11px;font-weight:800;fill:#1e3a5f;pointer-events:none}
+.sheet{background:#fff;border-top:1px solid #e2e8f0;padding:14px 16px 16px;margin-top:auto;box-shadow:0 -8px 24px #0f172a12}
+.sheet h3{font-size:17px}.sheet .zsub{font-size:13px;color:#64748b;margin:2px 0 10px}
+.seg{display:flex;gap:6px}.seg button{flex:1;border:1.5px solid #cbd5e1;background:#fff;border-radius:12px;padding:10px 4px;font-weight:800;font-size:13px;cursor:pointer}
+.seg button.on-ok{border-color:#16a34a;background:#dcfce7}.seg button.on-bad{border-color:#dc2626;background:#fee2e2}
+.chips{display:flex;gap:6px;margin-top:8px}.chips button{border:1px solid #cbd5e1;background:#f8fafc;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer}
+.chips button.on{background:#0f172a;color:#fff}
+.photos{display:flex;gap:8px;margin-top:10px}
+.photo{flex:1;height:72px;border-radius:12px;border:1.5px dashed #94a3b8;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#475569;font-size:12px;font-weight:700;background:#f1f5f9;cursor:pointer;text-align:center;padding:4px}
+.photo.has{border-style:solid;border-color:#dc2626;background:linear-gradient(135deg,#fee2e2,#fef3c7);color:#7f1d1d}
+.cta{margin-top:12px;width:100%;border:0;border-radius:14px;padding:14px;background:#2563eb;color:#fff;font-size:16px;font-weight:900;cursor:pointer}
+.cta:disabled{background:#cbd5e1}
+/* B */
+.stepper{padding:14px 16px;overflow:auto}
+.dots{display:flex;gap:5px;margin:10px 0 14px}.dots i{flex:1;height:6px;border-radius:99px;background:#e2e8f0}.dots i.done{background:#16a34a}.dots i.cur{background:#2563eb}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:18px;box-shadow:0 4px 16px #0f172a08}
+.card .n{font-size:12px;font-weight:900;color:#2563eb;letter-spacing:.06em}
+.card h2{font-size:22px;margin:4px 0 6px}.card p{font-size:14px;color:#64748b;line-height:1.45}
+.big2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.big2 button{border-radius:16px;padding:18px 8px;font-size:16px;font-weight:900;border:2px solid #e2e8f0;background:#fff;cursor:pointer}
+.big2 button.on-ok{border-color:#16a34a;background:#dcfce7;color:#14532d}
+.big2 button.on-bad{border-color:#dc2626;background:#fee2e2;color:#7f1d1d}
+.navrow{display:flex;gap:10px;margin-top:14px}.navrow button{flex:1;border-radius:14px;padding:13px;font-weight:900;border:1px solid #cbd5e1;background:#fff;cursor:pointer}
+.navrow button.pri{background:#0f172a;color:#fff;border-color:#0f172a}
+.mini{display:flex;justify-content:center;padding:10px 0 2px}
+.listprev{margin-top:14px;font-size:13px;color:#475569}.listprev li{margin:4px 0 4px 18px}
+.hidden{display:none!important}
+/* signature */
+.sig{position:absolute;inset:0;background:#fff;z-index:5;display:flex;flex-direction:column;padding:18px}
+.sig canvas{flex:1;border:1.5px dashed #94a3b8;border-radius:16px;touch-action:none;background:#f8fafc}
+.sig h3{font-size:19px;margin-bottom:6px}.sig p{font-size:13px;color:#64748b;margin-bottom:12px}
+.toast{position:absolute;left:16px;right:16px;bottom:18px;background:#0f172a;color:#fff;border-radius:14px;padding:13px 15px;font-size:14px;font-weight:700;z-index:9}
+</style></head>
+<body>
+<header class="bar"><span class="t">Prototype état des lieux — données démo</span>
+ <div class="sw"><button id="btnA" onclick="show('A')">A · Schéma</button><button id="btnB" onclick="show('B')">B · Guidé</button></div></header>
+
+<div class="phone" id="phone">
+ <!-- A -->
+ <section id="viewA" style="display:flex;flex-direction:column;flex:1;min-height:0">
+  <div class="top"><div class="kicker">Remise · État des lieux</div><div class="veh">Peugeot 208 — AA-123-AA</div>
+   <div class="sub">Contrat N°2026-084 · Client : S. Martin · 12 déc. 2026, 09:42</div>
+   <div class="meta"><span class="pill" id="pillA">0/8 zones</span><span class="pill warn">⚠ 1 dommage</span><span class="pill">📍 Agence Centre</span></div>
+   <div class="prog"><i id="progA" style="width:12%"></i></div></div>
+  <div class="carwrap"><p class="hint">Touchez une zone du véhicule pour la qualifier</p>
+   <svg class="car" viewBox="0 0 360 520" id="carSvg" role="group" aria-label="Schéma véhicule cliquable"></svg></div>
+  <div class="sheet">
+   <h3 id="aTitle">Pare-choc avant</h3><div class="zsub" id="aSub">Zone 1/8 · Touchez pour qualifier, photo conseillée si dommage</div>
+   <div class="seg"><button id="aOk" onclick="setStatus('ok')">✓ RAS</button><button id="aBad" onclick="setStatus('bad')">⚠ Dommage</button></div>
+   <div class="chips" id="sevChips"><button data-sev="1">Rayure</button><button data-sev="2">Bosse</button><button data-sev="3">Éclat / casse</button></div>
+   <div class="photos"><div class="photo has" id="photoA" onclick="addPhoto()">📷 Photo<br><small>12/12 09:43 · horodatée</small></div>
+   <div class="photo" onclick="addPhoto()">＋ Ajouter<br><small>photo</small></div></div>
+   <button class="cta" id="ctaA" onclick="openSig()">Zone suivante →</button>
+  </div>
+ </section>
+
+ <!-- B -->
+ <section id="viewB" style="display:none;flex-direction:column;flex:1;min-height:0">
+  <div class="top"><div class="kicker">Remise · Tour du véhicule guidé</div><div class="veh">Peugeot 208 — AA-123-AA</div>
+   <div class="sub">Contrat N°2026-084 · S. Martin · Suivez l’ordre, une zone à la fois</div>
+   <div class="dots" id="dots"></div><div class="sub" id="bCount">Zone 1 sur 8</div></div>
+  <div class="stepper">
+   <div class="mini"><svg width="150" viewBox="0 0 360 520" id="miniSvg" aria-hidden="true"></svg></div>
+   <div class="card"><div class="n" id="bN">ZONE 1 / 8</div><h2 id="bTitle">Pare-choc avant</h2><p id="bDesc"></p>
+    <div class="big2"><button id="bOk" onclick="setStatus('ok',true)">✓<br>RAS</button><button id="bBad" onclick="setStatus('bad',true)">⚠<br>Dommage</button></div>
+    <div class="chips" id="sevChipsB"><button data-sev="1">Rayure</button><button data-sev="2">Bosse</button><button data-sev="3">Éclat / casse</button></div>
+    <div class="photos"><div class="photo has" id="photoB" onclick="addPhoto(true)">📷 Photo<br><small>12/12 09:43 · horodatée</small></div>
+    <div class="photo" onclick="addPhoto(true)">＋ Ajouter<br><small>photo</small></div></div>
+    <div class="navrow"><button onclick="move(-1)">← Précédent</button><button class="pri" onclick="move(1)">Suivant →</button></div>
+   </div>
+   <ul class="listprev" id="bList"></ul>
+  </div>
+ </section>
+
+ <div class="sig hidden" id="sig"><h3>Signatures</h3><p>Client puis agent. La signature horodatée vaut l’état des lieux.</p>
+  <div class="kicker" id="sigWho" style="margin-bottom:8px">Signature du client — S. Martin</div>
+  <canvas id="pad" width="380" height="420"></canvas>
+  <div class="navrow"><button onclick="clearPad()">Effacer</button><button class="pri" id="sigOk" onclick="signStep()">Valider</button></div></div>
+ <div class="toast hidden" id="toast"></div>
+</div>
+
+<script>
+const ZONES=[
+ {id:'pcav',label:'Pare-choc avant',desc:'Regardez à hauteur de plaque, traces de frottement et capteurs.',x:95,y:18,w:170,h:58},
+ {id:'capot',label:'Capot',desc:'Rayures, impacts de gravillons, enfoncements.',x:95,y:82,w:170,h:72},
+ {id:'avgg',label:'Avant gauche',desc:'Aile avant gauche, rétroviseur, roue avant.',x:18,y:160,w:72,h:110},
+ {id:'avd',label:'Avant droit',desc:'Aile avant droite, rétroviseur, roue avant.',x:270,y:160,w:72,h:110},
+ {id:'hab',label:'Habitacle',desc:'Sièges, tableau de bord, écran, rangements.',x:95,y:160,w:170,h:140},
+ {id:'arr',label:'Latéraux arrière',desc:'Portes arrière, roues arrière, bas de caisse.',x:55,y:306,w:250,h:78},
+ {id:'coffre',label:'Coffre',desc:'Hayon, lunette arrière, intérieur du coffre.',x:95,y:390,w:170,h:62},
+ {id:'pcar',label:'Pare-choc arrière',desc:'Bas de pare-choc, échappement, plaque arrière.',x:95,y:458,w:170,h:50}];
+const st={}; ZONES.forEach(z=>st[z.id]={status:null,sev:null,photos:0});
+st.pcav={status:'bad',sev:1,photos:1}; st.capot={status:'ok',sev:null,photos:0};
+let cur='pcav', curB=0, sigStep=0;
+const $=id=>document.getElementById(id);
+function svgZone(z,mini){
+ const s=st[z.id]; const cls=['zone',s.status==='ok'?'done':s.status==='bad'?'bad':'',(!mini&&z.id===cur)||(mini&&ZONES[curB].id===z.id)?'sel':''].join(' ');
+ const mark=s.status==='bad'?' ⚠':s.status==='ok'?' ✓':'';
+ const short={avgg:'Avant G',avd:'Avant D',arr:'Arrière lat.',pcar:'Pare-choc arr.',pcav:'Pare-choc av.'}[z.id]||z.label;
+ return `<g class="${cls}" data-id="${z.id}" onclick="${mini?'':`selectZone('${z.id}')`}"><rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="14"/><text x="${z.x+z.w/2}" y="${z.y+z.h/2+4}" text-anchor="middle">${short}${mark}</text></g>`;}
+function drawCars(){$('carSvg').innerHTML=`<rect x="70" y="10" width="220" height="500" rx="70" fill="#fff" stroke="#94a3b8" stroke-width="3"/>`+ZONES.map(z=>svgZone(z,false)).join('');
+ $('miniSvg').innerHTML=`<rect x="70" y="10" width="220" height="500" rx="70" fill="#fff" stroke="#94a3b8" stroke-width="3"/>`+ZONES.map(z=>svgZone(z,true)).join('');}
+function counts(){const d=Object.values(st);return{done:d.filter(s=>s.status).length,bad:d.filter(s=>s.status==='bad').length};}
+function render(){
+ drawCars(); const c=counts(), z=ZONES.find(x=>x.id===cur), s=st[cur];
+ $('pillA').textContent=`${c.done}/8 zones qualifiées`; $('progA').style.width=(c.done*100/8)+'%';
+ $('aTitle').textContent=z.label; $('aSub').textContent=`Zone ${ZONES.indexOf(z)+1}/8 · ${s.status==='bad'?'Dommage signalé':'Touchez RAS ou Dommage'}`;
+ $('aOk').className=s.status==='ok'?'on-ok':''; $('aBad').className=s.status==='bad'?'on-bad':'';
+ document.querySelectorAll('#sevChips button').forEach(b=>b.classList.toggle('on',+b.dataset.sev===s.sev));
+ $('photoA').className='photo'+(s.photos?' has':''); $('photoA').innerHTML=s.photos?`📷 ${s.photos} photo(s)<br><small>12/12 09:43 · horodatée</small>`:'＋ Ajouter<br><small>photo horodatée</small>';
+ $('ctaA').textContent=ZONES.indexOf(z)===7?'Valider et signer →':'Zone suivante →';
+ // B
+ const zb=ZONES[curB], sb=st[zb.id];
+ $('dots').innerHTML=ZONES.map((x,i)=>`<i class="${st[x.id].status?'done':i===curB?'cur':''}"></i>`).join('');
+ $('bCount').textContent=`Zone ${curB+1} sur 8 · ${c.done} qualifiée(s)`;
+ $('bN').textContent=`ZONE ${curB+1} / 8`;$('bTitle').textContent=zb.label;$('bDesc').textContent=zb.desc;
+ $('bOk').className=sb.status==='ok'?'on-ok':'';$('bBad').className=sb.status==='bad'?'on-bad':'';
+ document.querySelectorAll('#sevChipsB button').forEach(b=>b.classList.toggle('on',+b.dataset.sev===sb.sev));
+ $('photoB').className='photo'+(sb.photos?' has':'');
+ $('bList').innerHTML=ZONES.map((x,i)=>`<li>${st[x.id].status==='bad'?'⚠':st[x.id].status==='ok'?'✓':'·'} ${x.label}${st[x.id].status==='bad'?' — '+(['','Rayure','Bosse','Éclat / casse'][st[x.id].sev||1]):''}</li>`).join('');
+}
+function selectZone(id){cur=id;render();}
+function setStatus(v,isB){const id=isB?ZONES[curB].id:cur;st[id].status=v;if(v==='bad'&&!st[id].sev)st[id].sev=1;if(v==='ok')st[id].sev=null;render();toast(v==='ok'?'✓ '+ZONES.find(z=>z.id===id).label+' : RAS':'⚠ Dommage enregistré — ajoutez une photo');}
+function addPhoto(isB){const id=isB?ZONES[curB].id:cur;st[id].photos++;render();toast('📷 Photo horodatée ajoutée à '+ZONES.find(z=>z.id===id).label);}
+function move(d){curB=Math.min(7,Math.max(0,curB+d));cur=ZONES[curB].id;render();}
+document.querySelectorAll('.chips button').forEach(b=>b.onclick=()=>{const inB=!!b.closest('#sevChipsB');const id=inB?ZONES[curB].id:cur;st[id].sev=+b.dataset.sev;st[id].status='bad';render();});
+function show(v){location.hash=v;$('viewA').style.display=v==='A'?'flex':'none';$('viewB').style.display=v==='B'?'flex':'none';$('btnA').classList.toggle('on',v==='A');$('btnB').classList.toggle('on',v==='B');render();}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.remove('hidden');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.add('hidden'),1800);}
+// signature pad
+let drawing=false;const pad=$('pad'),ctx=pad.getContext('2d');ctx.lineWidth=3;ctx.lineCap='round';
+const pos=e=>{const r=pad.getBoundingClientRect();return[(e.clientX-r.left)*pad.width/r.width,(e.clientY-r.top)*pad.height/r.height];};
+pad.addEventListener('pointerdown',e=>{drawing=true;ctx.beginPath();const[x,y]=pos(e);ctx.moveTo(x,y);});
+pad.addEventListener('pointermove',e=>{if(!drawing)return;const[x,y]=pos(e);ctx.lineTo(x,y);ctx.stroke();});
+pad.addEventListener('pointerup',()=>drawing=false);
+function clearPad(){ctx.clearRect(0,0,pad.width,pad.height);}
+function openSig(){if(ZONES.indexOf(ZONES.find(z=>z.id===cur))<7){move(1);}else{$('sig').classList.remove('hidden');}}
+function signStep(){if(sigStep===0){sigStep=1;$('sigWho').textContent='Signature de l’agent — Agence Centre';clearPad();}else{$('sig').classList.add('hidden');sigStep=0;toast('✓ État des lieux signé et horodaté — prêt pour la remise');}}
+show(location.hash.replace('#','')==='B'?'B':'A');
+</script></body></html>

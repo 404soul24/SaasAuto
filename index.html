@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>saasAuto — Location courte & moyenne durée</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="appbar">
+  <div>
+    <h1>saasAuto</h1>
+    <p>Location courte &amp; moyenne durée — agences</p>
+  </div>
+  <button id="reset-data" type="button">Réinitialiser les données démo</button>
+</header>
+
+<main>
+  <section id="alertes" aria-labelledby="alertes-title">
+    <h2 id="alertes-title">Alertes échéances</h2>
+    <div id="alerts" aria-live="polite"></div>
+  </section>
+
+  <section id="vehicules" aria-labelledby="vehicules-title">
+    <h2 id="vehicules-title">Véhicules &amp; contrats</h2>
+
+    <form id="veh-form" class="card form-grid">
+      <h3>Nouveau véhicule</h3>
+      <label>Immatriculation <input id="veh-immat" name="immat" placeholder="AA-123-AA" required></label>
+      <label>Marque <input id="veh-marque" name="marque" placeholder="Peugeot"></label>
+      <label>Modèle <input id="veh-modele" name="modele" placeholder="208"></label>
+      <label>Année <input id="veh-annee" name="annee" type="number" min="1990" max="2100" placeholder="2023"></label>
+      <label>Visite technique <input id="veh-technique" name="technique" type="date"></label>
+      <label>Assurance <input id="veh-assurance" name="assurance" type="date"></label>
+      <label>Vignette <input id="veh-vignette" name="vignette" type="date"></label>
+      <label>Vidange <input id="veh-vidange" name="vidange" type="date"></label>
+      <button id="veh-create" type="submit">Créer le véhicule</button>
+    </form>
+    <ul id="veh-list" class="list"></ul>
+
+    <form id="contract-form" class="card form-grid">
+      <h3>Nouveau contrat</h3>
+      <label>Véhicule <select id="contract-vehicle"></select></label>
+      <label>Client <input id="contract-client" name="client" placeholder="Nom du client" required></label>
+      <label>Début <input id="contract-debut" name="debut" type="date"></label>
+      <label>Fin <input id="contract-fin" name="fin" type="date"></label>
+      <label>Prix (€) <input id="contract-prix" name="prix" type="number" min="0" step="0.01" placeholder="450"></label>
+      <button id="contract-create" type="submit">Créer le contrat</button>
+    </form>
+    <ul id="contract-list" class="list"></ul>
+  </section>
+
+  <section id="remise" aria-labelledby="remise-title">
+    <h2 id="remise-title">Remise — État des lieux</h2>
+    <div id="remise-panel" class="insp-panel card" data-kind="remise"></div>
+  </section>
+
+  <section id="retour" aria-labelledby="retour-title">
+    <h2 id="retour-title">Retour — État des lieux</h2>
+    <div id="retour-panel" class="insp-panel card" data-kind="retour"></div>
+    <div class="card new-damages-wrap">
+      <h3>Nouveaux dommages</h3>
+      <div id="new-damages"></div>
+    </div>
+  </section>
+
+  <section id="rentabilite" aria-labelledby="rentabilite-title">
+    <h2 id="rentabilite-title">Rentabilité nette par véhicule</h2>
+    <form id="fin-form" class="card form-grid">
+      <h3>Ajouter un revenu / une dépense</h3>
+      <label>Véhicule <select id="fin-vehicle"></select></label>
+      <label>Type
+        <select id="fin-type">
+          <option value="revenu">Revenu</option>
+          <option value="depense">Dépense</option>
+        </select>
+      </label>
+      <label>Libellé <input id="fin-label" placeholder="Location, carburant…"></label>
+      <label>Montant (€) <input id="fin-amount" type="number" min="0" step="0.01" placeholder="250"></label>
+      <label>Date <input id="fin-date" type="date"></label>
+      <button id="fin-add" type="submit">Ajouter</button>
+    </form>
+    <div class="table-wrap">
+      <table id="rent-table">
+        <thead><tr><th>Véhicule</th><th>Revenus</th><th>Dépenses</th><th>Net</th></tr></thead>
+        <tbody id="rent-body"></tbody>
+      </table>
+    </div>
+    <p id="rent-total" class="rent-total"></p>
+  </section>
+</main>
+
+<div id="sig-modal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="sig-title">
+  <h3 id="sig-title">Signature du client</h3>
+  <p id="sig-who"></p>
+  <canvas id="sig-pad" width="640" height="360"></canvas>
+  <div class="sig-actions">
+    <button id="sig-clear" type="button">Effacer</button>
+    <button id="sig-ok" type="button">Valider la signature</button>
+    <button id="sig-cancel" type="button">Annuler</button>
+  </div>
+</div>
+<div id="toast" class="hidden" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>
