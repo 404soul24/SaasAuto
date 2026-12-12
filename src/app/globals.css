@@ -1,0 +1,38 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --color-paper: #faf6ee;
+  --color-card: #fffdf7;
+  --color-ink: #1e2a24;
+  --color-ink-2: #43524a;
+  --color-brand-amber: #e9a820;
+  --color-brand-amber-strong: #d1940d;
+  --color-stamp: #b3341f;
+  --color-stamp-strong: #962a18;
+  --color-ok: #2e7d4f;
+  --color-line: #e0d5bd;
+  --color-line-strong: #b9ab8d;
+  --font-sans: var(--font-public-sans);
+  --font-plate: var(--font-oswald);
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { background-color: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans), system-ui, sans-serif; }
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0.32;
+  background-image: url('/assets/texture-paper.jpg'); background-size: 1400px auto;
+}
+::selection { background: #e9a820; color: #1e2a24; }
+
+input, select, textarea { caret-color: #b3341f; }
+
+/* Inspection diagram zones: real focusable buttons inside SVG */
+.zone-btn { cursor: pointer; outline: none; }
+.zone-btn rect { transition: stroke-width 120ms ease; }
+.zone-btn:focus-visible rect { stroke: #1e2a24; stroke-width: 5; }
+.zone-btn:focus { outline: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

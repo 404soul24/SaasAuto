@@ -1,226 +1,211 @@
-import http from 'node:http';
+// E2E (Next.js app): screenshots (desktop+mobile, home+inspection) and behavior asserts.
+// Run `npm run build` first, then `npm run test:e2e`.
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const EVIDENCE = path.join(ROOT, 'evidence');
-const VIDEO_DIR = path.join(EVIDENCE, 'video');
-fs.mkdirSync(VIDEO_DIR, { recursive: true });
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '..');
+const requireRoot = createRequire(path.join(root, 'package.json'));
+const { chromium } = requireRoot('playwright-core');
+const EVIDENCE = path.join(root, 'evidence');
+fs.mkdirSync(EVIDENCE, { recursive: true });
 
-const MIME = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png', '.webm':'video/webm' };
+if (!fs.existsSync(path.join(root, '.next'))) {
+  console.error('FAIL: .next build missing — run npm run build first');
+  process.exit(1);
+}
 
 function findChrome() {
   const base = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
-  if (fs.existsSync(base)) {
-    const dirs = fs.readdirSync(base).filter(d => /^chromium-\d+$/.test(d)).sort().reverse();
-    for (const d of dirs) {
-      const exe = path.join(base, d, 'chrome-win64', 'chrome.exe');
-      if (fs.existsSync(exe)) return exe;
-    }
-  }
-  throw new Error('Chromium introuvable dans %LOCALAPPDATA%\\ms-playwright\\chromium-*\\chrome-win64\\chrome.exe');
+  if (!fs.existsSync(base)) throw new Error(`Chrome not found: ${base} missing — install Playwright Chromium (npx playwright-core install chromium)`);
+  const dirs = fs.readdirSync(base).filter(d => /^chromium-\d+$/.test(d)).sort().reverse();
+  const exe = dirs[0] ? path.join(base, dirs[0], 'chrome-win64', 'chrome.exe') : '';
+  if (!exe || !fs.existsSync(exe)) throw new Error(`Chrome not found under ${base} — install Playwright Chromium (npx playwright-core install chromium)`);
+  return exe;
 }
-
-function startServer() {
-  const server = http.createServer((req, res) => {
-    try {
-      let urlPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-      if (urlPath === '/') urlPath = '/index.html';
-      const filePath = path.join(ROOT, urlPath);
-      if (!filePath.startsWith(ROOT) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        res.writeHead(404); res.end('Not found'); return;
-      }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream' });
-      fs.createReadStream(filePath).pipe(res);
-    } catch (e) { res.writeHead(500); res.end(String(e)); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => resolve(port)); });
   });
-  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
 }
-
-function pass(msg) { console.log('PASS ' + msg); }
-function assert(cond, msg) { if (!cond) throw new Error(msg); }
-
-async function waitContains(locator, text, timeout = 10000) {
-  const deadline = Date.now() + timeout;
-  let last = '';
-  while (Date.now() < deadline) {
+async function waitForServer(port, timeout = 60000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
     try {
-      const t = await locator.textContent({ timeout: 800 });
-      last = t || '';
-      if (last.includes(text)) return last;
-    } catch (e) { last = String(e.message || e); }
-    await new Promise(r => setTimeout(r, 120));
+      const r = await fetch(`http://127.0.0.1:${port}/`);
+      const body = await r.text();
+      if (r.status < 500 && body.includes('saasAuto')) return;
+    } catch {}
+    await sleep(500);
   }
-  throw new Error('Texte attendu introuvable: "' + text + '" (vu: ' + last.slice(0, 300) + ')');
+  throw new Error('server timeout or wrong server responding');
 }
+function assert(cond, msg) { if (!cond) throw new Error(msg); console.log('PASS ' + msg); }
 
-async function selectByText(page, selector, text) {
-  const v = await page.evaluate(([sel, txt]) => {
-    const el = document.querySelector(sel);
-    if (!el) throw new Error('Select introuvable: ' + sel);
-    for (const opt of el.options) {
-      if (opt.textContent.includes(txt)) {
-        el.value = opt.value;
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-        return opt.value;
-      }
-    }
-    throw new Error('Option "' + txt + '" absente dans ' + sel + ' (options: ' + [...el.options].map(o => o.textContent).join(' | ') + ')');
-  }, [selector, text]);
-  return v;
+const PORT = await freePort();
+const nextBin = path.join(root, 'node_modules', 'next', 'dist', 'bin', 'next');
+const server = spawn(process.execPath, [nextBin, 'start', '-p', String(PORT)], { cwd: root, stdio: 'ignore' });
+function killTree() {
+  if (!server.pid) return;
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
+  else { try { server.kill('SIGKILL'); } catch {} }
 }
-
-async function drawSignature(page) {
-  const box = await page.locator('#sig-pad').boundingBox();
-  assert(box, 'Canvas de signature sans boundingBox');
-  await page.mouse.move(box.x + 20, box.y + 30);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 12 });
-  await page.mouse.move(box.x + box.width - 20, box.y + 40, { steps: 12 });
-  await page.mouse.up();
-}
-
-async function signFlow(page) {
-  await page.locator('#sig-modal').waitFor({ state: 'visible', timeout: 10000 });
-  await drawSignature(page);
-  await page.locator('#sig-ok').click();
-  await waitContains(page.locator('#sig-title'), 'agent');
-  await drawSignature(page);
-  await page.locator('#sig-ok').click();
-  await page.locator('#sig-modal').waitFor({ state: 'hidden', timeout: 10000 });
-}
-
-async function shot(locator, file) {
-  await locator.scrollIntoViewIfNeeded();
-  await locator.screenshot({ path: path.join(EVIDENCE, file) });
-  console.log('  screenshot: evidence/' + file);
-}
-
-let browser, context, page, server;
+let browser;
 try {
+  await waitForServer(PORT);
   const exe = findChrome();
-  console.log('Chromium: ' + exe);
-  const started = await startServer(); server = started.server;
-  const url = 'http://127.0.0.1:' + started.port + '/';
-  console.log('Serveur: ' + url);
-
   browser = await chromium.launch({ executablePath: exe, headless: true });
-  context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    isMobile: true, hasTouch: true,
-    recordVideo: { dir: VIDEO_DIR, size: { width: 390, height: 844 } }
+  const base = `http://127.0.0.1:${PORT}`;
+
+  // --- Screenshots, fresh storage ---
+  for (const [name, vp] of [
+    ['desktop', { width: 1440, height: 1000 }],
+    ['mobile', { width: 390, height: 844 }],
+  ]) {
+    const ctx = await browser.newContext({ viewport: vp });
+    const page = await ctx.newPage();
+    await page.goto(base + '/', { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=Aujourd’hui au comptoir');
+    await page.screenshot({ path: path.join(EVIDENCE, `redesign-home-${name}.png`), fullPage: true });
+    console.log('shot redesign-home-' + name);
+    await page.goto(base + '/inspection?contract=ctr-demo&kind=retour', { waitUntil: 'networkidle' });
+    await page.waitForSelector('text=État des lieux');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(EVIDENCE, `redesign-inspection-${name}.png`), fullPage: true });
+    console.log('shot redesign-inspection-' + name);
+    await ctx.close();
+  }
+
+  // --- Behavior ---
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  await page.waitForSelector('text=ÉCHÉANCES DÉPASSÉES');
+
+  // 1. Overdue before upcoming in document order; never all-clear while overdue exists.
+  const order = await page.evaluate(() => {
+    const body = document.body.innerText;
+    const txt = s => body.indexOf(s);
+    return { overdue: txt('BB-456-BB'), upcomingLabel: txt('Visite technique'), allClear: txt('Aucune échéance dépassée ni à venir') };
   });
-  page = await context.newPage();
-  page.setDefaultTimeout(15000);
+  assert(order.overdue > -1 && order.overdue < order.upcomingLabel, 'overdue band precedes upcoming (BB-456-BB before technique J-20)');
+  assert(order.allClear === -1, 'no all-clear while overdue deadlines exist');
+  const overdueDays = await page.locator('text=dépassée depuis 12 j').count();
+  assert(overdueDays >= 1, 'most-overdue shows elapsed days (12 j, BB-456-BB technique)');
 
-  // 1. Mobile : alerte J-30
-  await page.goto(url);
-  await page.locator('#alerts').waitFor({ state: 'visible' });
-  await waitContains(page.locator('#alerts'), 'Visite technique');
-  await waitContains(page.locator('#alerts'), 'J-20');
-  pass('alerte J-30 visible (Visite technique, J-20)');
+  assert(await page.locator('text=Remise bloquée — ne pas louer').count() >= 1, 'AA-123-AA (assurance dépassée) remise CTA is blocked');
+  assert(await page.locator('text=Démarrer la remise').count() === 0, 'no unguarded remise CTA for blocked vehicle');
 
-  // 2. Véhicule + contrat E2E
-  await page.fill('#veh-immat', 'ZZ-999-ZZ');
-  await page.fill('#veh-marque', 'Test');
-  await page.fill('#veh-modele', 'E2E');
-  await page.fill('#veh-annee', '2024');
-  await page.click('#veh-create');
-  await waitContains(page.locator('#veh-list'), 'ZZ-999-ZZ');
-  pass('véhicule ZZ-999-ZZ créé');
+  // 2. Reset requires confirmation naming consequence; cancel preserves.
+  await page.getByRole('button', { name: 'Réinitialiser la démo' }).first().click();
+  await page.waitForSelector('text=irréversible');
+  assert(true, 'reset confirmation names irreversible consequence');
+  await page.getByRole('button', { name: /Annuler, rien effacer/ }).click();
+  await page.waitForTimeout(300);
+  assert(await page.locator('text=AA-123-AA').count() >= 1, 'cancel reset preserves data');
 
-  await selectByText(page, '#contract-vehicle', 'ZZ-999-ZZ');
-  await page.fill('#contract-client', 'E2E Client');
-  await page.fill('#contract-debut', '2026-12-12');
-  await page.fill('#contract-fin', '2026-12-15');
-  await page.fill('#contract-prix', '450');
-  await page.click('#contract-create');
-  await waitContains(page.locator('#contract-list'), 'E2E Client');
-  pass('contrat E2E Client (450) créé');
+  // 3. Inspection: keyboard zone, aria-pressed.
+  await page.goto(base + '/inspection?contract=ctr-demo&kind=remise', { waitForSelector: 'text=Schéma' });
+  await page.waitForSelector('[data-zone="capot"]');
+  await page.locator('[data-zone="capot"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('#zone-title:text-is("Capot")');
+  assert(true, 'keyboard Enter selects SVG zone (Capot)');
+  await page.getByRole('button', { name: 'RAS', exact: true }).click();
+  const rasPressed = await page.getByRole('button', { name: 'RAS', exact: true }).getAttribute('aria-pressed');
+  assert(rasPressed === 'true', 'RAS toggle exposes aria-pressed=true');
 
-  // 3. Remise mode A : zone Dommage + sévérité + photo, puis B, puis signature
-  await selectByText(page, '#remise-contract', 'E2E Client');
-  const remise = page.locator('#remise-panel');
-  await remise.locator('[data-zone="capot"]').click();
-  await page.locator('#btn-bad').click();
-  await remise.locator('.sev-btn[data-sev="2"]').click();
-  await page.locator('#btn-photo').click();
-  await waitContains(remise.locator('.photo-list'), 'Photo démo');
-  assert((await page.locator('#zone-title').textContent()).includes('Capot'), 'zone-title devrait être Capot');
-  pass('remise mode A : Capot Dommage (Bosse) + photo horodatée');
-  await shot(remise, 'mobile-remise.png');
-
-  await remise.locator('.mode-btn[data-mode="B"]').click();
-  assert((await page.locator('#zone-title').textContent()).includes('Capot'), 'après bascule B, zone-title devrait rester Capot');
-  const badCls = await page.locator('#btn-bad').getAttribute('class');
-  assert((badCls || '').includes('on-bad'), 'après bascule B, Capot devrait rester Dommage (classe: ' + badCls + ')');
-  await waitContains(remise.locator('.photo-list'), 'Photo démo');
-  pass('bascule mode B : état Capot conservé');
-  await page.locator('#btn-next').click();
-  assert((await page.locator('#zone-title').textContent()).includes('Avant gauche'), 'btn-next devrait passer à Avant gauche');
-
-  await page.locator('#btn-sign').click();
-  await signFlow(page);
-  await waitContains(remise, 'État des lieux signé');
-  pass('signature client puis agent : État des lieux signé');
-
-  // 4. Retour : autre zone Dommage, comparaison
-  await selectByText(page, '#retour-contract', 'E2E Client');
-  const retourPanel = page.locator('#retour-panel');
-  await retourPanel.locator('[data-zone="coffre"]').click();
-  await page.locator('#ret-btn-bad').click();
-  await retourPanel.locator('.sev-btn[data-sev="1"]').click();
-  await page.locator('#ret-btn-photo').click();
-  await page.locator('#ret-btn-sign').click();
-  await signFlow(page);
-  await waitContains(retourPanel, 'État des lieux signé');
-  const newDmg = await page.locator('#new-damages').textContent();
-  assert((await page.locator('#retour').textContent()).includes('Nouveaux dommages'), 'section Nouveaux dommages absente');
-  assert(newDmg.includes('Coffre'), 'Nouveaux dommages devrait contenir Coffre (vu: ' + newDmg + ')');
-  assert(!newDmg.includes('Capot'), 'Nouveaux dommages ne devrait pas contenir Capot (ancien dommage remise)');
-  pass('retour signé : Nouveaux dommages contient Coffre (pas Capot)');
-  await shot(page.locator('#retour'), 'mobile-retour.png');
-
-  // 5. Rentabilité : revenu 1000 - dépense 250 = 750 pour le véhicule E2E
-  await selectByText(page, '#fin-vehicle', 'ZZ-999-ZZ');
-  await page.selectOption('#fin-type', 'revenu');
-  await page.fill('#fin-label', 'Location E2E');
-  await page.fill('#fin-amount', '1000');
-  await page.click('#fin-add');
-  const row = page.locator('#rent-table tr[data-vehicle-id]', { hasText: 'ZZ-999-ZZ' });
-  await waitContains(row, '1');
-  await page.selectOption('#fin-type', 'depense');
-  await page.fill('#fin-label', 'Carburant E2E');
-  await page.fill('#fin-amount', '250');
-  await page.click('#fin-add');
-  await waitContains(row, '750');
-  const rowText = await row.textContent();
-  assert(rowText.includes('750'), 'ligne ZZ-999-ZZ devrait afficher un net contenant 750 (vu: ' + rowText + ')');
-  pass('rentabilité véhicule E2E : net 750 après revenu 1000 et dépense 250');
-  await shot(page.locator('#rentabilite'), 'mobile-rentabilite.png');
-
-  // 6. Desktop
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // 4. Signature blocked while zones unassessed, recap shown first.
+  await page.getByRole('button', { name: /Relire/ }).click();
+  await page.waitForSelector('text=Récapitulatif avant signature');
+  assert(await page.locator('text=Signature impossible').count() >= 1, 'signature blocked with unassessed zones, recap visible');
+  assert(await page.getByRole('button', { name: /Valider la signature client/ }).count() === 0, 'no signature confirm while blocked');
+  await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
-  await shot(page.locator('#alertes'), 'desktop-alertes.png');
-  await shot(page.locator('#rentabilite'), 'desktop-rentabilite.png');
-  pass('screenshots desktop alertes + rentabilité');
+  const focusBack = await page.evaluate(() => document.activeElement?.textContent || '');
+  assert(/Relire/.test(focusBack), 'Escape closes dialog and focus returns to Sign button');
 
-  await context.close(); context = null;
-  const videos = fs.existsSync(VIDEO_DIR) ? fs.readdirSync(VIDEO_DIR).filter(f => f.endsWith('.webm')).map(f => 'evidence/video/' + f) : [];
-  console.log('Vidéo: ' + (videos.join(', ') || '(aucune)'));
-  await browser.close(); browser = null;
-  server.close();
-  console.log('E2E OK');
-} catch (err) {
-  console.error('FAIL ' + (err && err.message ? err.message : err));
-  try {
-    if (page) { fs.mkdirSync(EVIDENCE, { recursive: true }); await page.screenshot({ path: path.join(EVIDENCE, 'failure.png'), fullPage: true }); console.log('  screenshot échec: evidence/failure.png'); }
-  } catch (e) { console.error('  (screenshot échec impossible: ' + e.message + ')'); }
-  try { if (context) await context.close(); } catch (e) {}
-  try { if (browser) await browser.close(); } catch (e) {}
-  try { if (server) server.close(); } catch (e) {}
-  process.exit(1);
+  // 5. Complete zones on the unblocked contract (CC-789-CC) -> typed signature -> signed.
+  // (ctr-demo remise stays signature-blocked by the vehicle blocker: assurance dépassée.)
+  await page.locator('select').selectOption('ctr-retour');
+  await page.waitForTimeout(400);
+  const zones = ['pcav', 'capot', 'avgg', 'avd', 'hab', 'arr', 'coffre', 'pcar'];
+  for (const zid of zones) {
+    await page.locator(`[data-zone="${zid}"]`).click();
+    await page.getByRole('button', { name: 'RAS', exact: true }).click();
+  }
+  await page.fill('#insp-km', '38200');
+  await page.fill('#insp-fuel', '3/4');
+  await page.getByRole('button', { name: /Relire/ }).click();
+  await page.waitForSelector('text=Récapitulatif avant signature');
+  await page.getByRole('button', { name: /Taper mon nom/ }).click();
+  const confirmBtn = page.getByRole('button', { name: /Valider la signature client/ });
+  assert(await confirmBtn.isDisabled(), 'typed signature: confirm disabled while name blank');
+  await page.locator('#sig-typed').fill('L. Petit');
+  assert(!(await confirmBtn.isDisabled()), 'typed signature: confirm enables with typed name');
+  await confirmBtn.click();
+  await page.waitForSelector('text=Signature de l’agent');
+  await page.locator('#sig-typed').fill('Agent Comptoir');
+  await page.getByRole('button', { name: /Signaler et terminer/ }).click();
+  await page.waitForSelector('text=État des lieux remise signé');
+  assert(true, 'client+agent typed signatures complete the signing');
+
+  // 6. Retour diff (seeded ctr-demo: remise capot Rayure -> retour capot Bosse + coffre nouveau).
+  await page.locator('select').selectOption('ctr-demo');
+  await page.waitForTimeout(400);
+  await page.getByRole('button', { name: 'Retour', exact: true }).click();
+  await page.waitForSelector('text=Nouveaux dommages depuis la remise');
+  const diffTxt = await page.locator('#diff-title').locator('..').innerText();
+  assert(diffTxt.includes('Coffre'), 'return diff shows Coffre as new damage');
+  assert(diffTxt.includes('Capot'), 'return diff shows Capot (bad at return vs RAS at remise)');
+
+  // 7. Rollout functions: regularize deadline, finance entry, full vehicle form, contract date guard, photo delete.
+  await page.goto(base + '/', { waitUntil: 'networkidle' });
+  const future = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+  await page.fill('#reg-veh-2', future);
+  await page.locator('#veh-veh-2').getByRole('button', { name: 'Régulariser' }).click();
+  await page.waitForTimeout(500);
+  assert(await page.locator('#veh-veh-2').getByText('Ne pas louer').count() === 0, 'regularize: BB-456-BB stamp clears after future technique date');
+  assert(await page.locator('#veh-veh-2').getByText('Disponible').count() >= 1, 'regularize: BB-456-BB becomes Disponible');
+
+  await page.fill('#fin-amount', '100');
+  await page.fill('#fin-label', 'Location rollout');
+  await page.getByRole('button', { name: 'Ajouter l’écriture' }).click();
+  await page.waitForSelector('text=760,00');
+  assert(true, 'finance entry: AA-123-AA net 660 -> 760 after +100 revenu');
+
+  await page.getByText('Créer un véhicule ou un contrat').click();
+  await page.fill('#nv-immat', 'ZZ-999-ZZ');
+  await page.fill('#nv-marque', 'Test');
+  await page.fill('#nv-modele', 'Rollout');
+  await page.getByRole('button', { name: 'Créer le véhicule' }).click();
+  await page.waitForSelector('text=ZZ-999-ZZ');
+  assert(true, 'vehicle form: ZZ-999-ZZ created with full fields');
+
+  await page.fill('#nv-client', 'Date Test');
+  await page.fill('#nv-debut', '2026-12-20');
+  await page.fill('#nv-fin', '2026-12-10');
+  await page.getByRole('button', { name: 'Créer le contrat' }).click();
+  await page.waitForSelector('text=avant le début');
+  assert(true, 'contract form: fin before debut rejected inline');
+
+  await page.goto(base + '/inspection?contract=ctr-demo&kind=remise', { waitForSelector: '[data-zone="capot"]' });
+  await page.locator('[data-zone="capot"]').click();
+  await page.waitForSelector('text=Photo de démonstration');
+  await page.getByRole('button', { name: /Retirer la photo/ }).click();
+  await page.waitForTimeout(400);
+  assert(await page.locator('text=Photo de démonstration').count() === 0, 'photo delete: seeded capot photo removed pre-signing');
+
+  await ctx.close();
+  console.log('ALL BEHAVIOR CHECKS PASS');
+} finally {
+  try { if (browser) await browser.close(); } catch {}
+  try { killTree(); } catch {}
 }
