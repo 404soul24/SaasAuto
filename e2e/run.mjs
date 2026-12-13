@@ -6,6 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { truncateAllTx } from '../src/lib/store-server.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -60,6 +61,23 @@ function killTree() {
 let browser;
 try {
   await waitForServer(PORT);
+  // Server is now the system of record: truncate so the first fresh-context load
+  // backfills seed() deterministically, exactly like a fresh localStorage did.
+  // Guarded like the product reset, plus a disposable-name requirement; fails loudly.
+  if (process.env.DATABASE_URL) {
+    let dbName = '';
+    try { dbName = decodeURIComponent(new URL(process.env.DATABASE_URL).pathname).replace(/^\//, ''); } catch { /* dbName stays '' */ }
+    if (process.env.ALLOW_RESET !== '1' || !/(_e2e|_test|_verify)$/i.test(dbName) || /prod/i.test(dbName)) {
+      throw new Error(`refus TRUNCATE e2e: DATABASE_URL doit nommer une base *_e2e/*_test/*_verify (reçu: "${dbName}") et ALLOW_RESET=1 est requis`);
+    }
+    const pg = requireRoot('pg');
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL });
+    await c.connect();
+    try {
+      await truncateAllTx(c);
+      console.log('db truncated for deterministic e2e seed');
+    } finally { await c.end(); }
+  }
   const exe = findChrome();
   browser = await chromium.launch({ executablePath: exe, headless: true });
   const base = `http://127.0.0.1:${PORT}`;
