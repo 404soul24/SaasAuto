@@ -1,9 +1,10 @@
 'use client';
 import * as React from 'react';
-import { ZONES, emptyInsp, seed, type Echeances, type Inspection, type Kind, type Severity, type StoreShape } from './domain';
+import { emptyInsp, type Echeances, type Inspection, type Kind, type StoreShape } from './domain';
+import { repairStore } from './repair';
+import { KEY, LEGACY_KEY, loadLocal, loadRemote, makeApi, makeInspectionScheduler } from './store-sync';
 
-export const KEY = 'saasauto_redesign_v1';
-export const LEGACY_KEY = 'saasauto_v1';
+export { KEY, LEGACY_KEY } from './store-sync';
 
 type Store = StoreShape & {
   storageError: string | null;
@@ -17,140 +18,28 @@ type Store = StoreShape & {
 
 const Ctx = React.createContext<Store | null>(null);
 
-const str = (v: unknown) => (typeof v === 'string' ? v : '');
-
-function repairZones(raw: unknown): Inspection['zones'] {
-  const base = emptyInsp().zones;
-  if (!raw || typeof raw !== 'object') return base;
-  const src = raw as Record<string, unknown>;
-  ZONES.forEach(z => {
-    const r = src[z.id] && typeof src[z.id] === 'object' ? (src[z.id] as Record<string, unknown>) : null;
-    if (!r) return;
-    base[z.id] = {
-      status: r.status === 'ok' || r.status === 'bad' ? r.status : null,
-      sev: (r.sev === 1 || r.sev === 2 || r.sev === 3 ? r.sev : null) as Severity | null,
-      photos: Array.isArray(r.photos)
-        ? (r.photos as unknown[]).filter(p => p && typeof p === 'object').map(p => {
-            const ph = p as Record<string, unknown>;
-            return { ts: str(ph.ts), label: str(ph.label), ...(typeof ph.dataUrl === 'string' ? { dataUrl: ph.dataUrl } : {}) };
-          })
-        : [],
-    };
-  });
-  return base;
-}
-
-function repairMeta(raw: unknown): Inspection['signatureMeta'] {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const m = raw as Record<string, unknown>;
-  const side = (v: unknown) => {
-    if (!v || typeof v !== 'object') return undefined;
-    const s = v as Record<string, unknown>;
-    return { name: str(s.name), at: str(s.at) };
-  };
-  const client = side(m.client); const agent = side(m.agent);
-  return client || agent ? { ...(client ? { client } : {}), ...(agent ? { agent } : {}) } : undefined;
-}
-
-function repairInspection(raw: unknown): Inspection {
-  const base = emptyInsp();
-  if (!raw || typeof raw !== 'object') return base;
-  const r = raw as Record<string, unknown>;
-  const sig = r.signatures && typeof r.signatures === 'object' ? (r.signatures as Record<string, unknown>) : {};
-  base.zones = repairZones(r.zones);
-  base.signatures = { client: sig.client === true, agent: sig.agent === true };
-  base.signedAt = typeof r.signedAt === 'string' ? r.signedAt : null;
-  base.km = str(r.km); base.fuel = str(r.fuel);
-  const meta = repairMeta(r.signatureMeta);
-  if (meta) base.signatureMeta = meta;
-  if (Array.isArray(r.history)) {
-    base.history = (r.history as unknown[]).filter(h => h && typeof h === 'object').map(h => {
-      const x = h as Record<string, unknown>;
-      const hs = x.signatures && typeof x.signatures === 'object' ? (x.signatures as Record<string, unknown>) : {};
-      const photos = Array.isArray(x.photos)
-        ? (x.photos as unknown[]).filter(p => p && typeof p === 'object').map(p => {
-            const ph = p as Record<string, unknown>;
-            return { ts: str(ph.ts), label: str(ph.label), ...(typeof ph.dataUrl === 'string' ? { dataUrl: ph.dataUrl } : {}) };
-          })
-        : [];
-      return {
-        signedAt: typeof x.signedAt === 'string' ? x.signedAt : null,
-        signatures: { client: hs.client === true, agent: hs.agent === true },
-        signatureMeta: repairMeta(x.signatureMeta),
-        zones: repairZones(x.zones),
-        km: str(x.km), photos,
-        unlockedAt: str(x.unlockedAt), reason: str(x.reason),
-      };
-    });
-  }
-  return base;
-}
-
-/** Repair a parsed payload; null only when the root isn't an object (irreparable -> seed). */
-export function repairStore(p: unknown): StoreShape | null {
-  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
-  const r = p as Record<string, unknown>;
-  const vehicles = (Array.isArray(r.vehicles) ? r.vehicles : []).filter(v => v && typeof v === 'object').map(v => {
-    const x = v as Record<string, Record<string, unknown>>;
-    const ech = (x.echeances && typeof x.echeances === 'object' ? x.echeances : {}) as Record<string, unknown>;
-    return {
-      ...x,
-      id: str(x.id), immat: str(x.immat), marque: str(x.marque), modele: str(x.modele),
-      echeances: { technique: str(ech.technique), assurance: str(ech.assurance), vignette: str(ech.vignette), vidange: str(ech.vidange) },
-      ...(typeof x.photo === 'string' ? { photo: x.photo } : {}),
-    };
-  }) as StoreShape['vehicles'];
-  const contracts = (Array.isArray(r.contracts) ? r.contracts : []).filter(c => c && typeof c === 'object') as unknown as StoreShape['contracts'];
-  const finances = (Array.isArray(r.finances) ? r.finances : []).filter(f => f && typeof f === 'object') as unknown as StoreShape['finances'];
-  const rawInsp = r.inspections && typeof r.inspections === 'object' && !Array.isArray(r.inspections) ? (r.inspections as Record<string, unknown>) : {};
-  const inspections: StoreShape['inspections'] = {};
-  contracts.forEach(c => {
-    const entry = rawInsp[c.id] && typeof rawInsp[c.id] === 'object' ? (rawInsp[c.id] as Record<string, unknown>) : {};
-    inspections[c.id] = { remise: repairInspection(entry.remise), retour: repairInspection(entry.retour) };
-  });
-  return { vehicles, contracts, finances, inspections };
-}
-
-function load(): StoreShape {
-  // New key first, legacy as migration fallback; the persist effect rewrites legacy data under KEY.
-  for (const key of [KEY, LEGACY_KEY]) {
-    try {
-      const raw = localStorage.getItem(key);
-      if (!raw) continue;
-      const repaired = repairStore(JSON.parse(raw));
-      if (repaired) return repaired;
-    } catch { /* try next key / seed */ }
-  }
-  return seed();
-}
-
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = React.useState<StoreShape | null>(null);
   const [storageError, setStorageError] = React.useState<string | null>(null);
+  const sync = React.useMemo(() => {
+    const api = makeApi(setStorageError);
+    return { api, ...makeInspectionScheduler(api) };
+  }, []);
+  const { api, schedule: scheduleInspection, cancelAll } = sync;
 
   React.useEffect(() => {
     // Client-only hydration; null data renders the skeleton, never an empty write.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setData(load());
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== KEY) return;
-      if (!e.newValue) { setData(seed()); return; }
-      try {
-        const repaired = repairStore(JSON.parse(e.newValue));
-        if (repaired) setData(repaired);
-      } catch { /* keep current data */ }
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    let alive = true;
+    loadRemote().catch(() => loadLocal()).then(d => { if (alive) setData(d); });
+    return () => { alive = false; };
   }, []);
 
   React.useEffect(() => {
     if (data === null) return;
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing external localStorage result into state
-      setStorageError(prev => (prev === null ? prev : null));
     } catch {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing external localStorage result into state
       setStorageError('Enregistrement local impossible (stockage plein ou bloqué) — vos changements ne seront pas conservés après rechargement.');
     }
   }, [data]);
@@ -161,10 +50,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ...data,
       storageError,
       updateInspection(contractId, kind, fn) {
+        // fn runs on the freshest state inside the functional updater (never the
+        // render-time snapshot); the computed snapshot is scheduled for the server.
         setData(prev => {
           if (prev === null) return prev;
           const cur = prev.inspections[contractId]?.[kind] ?? emptyInsp();
           const next = fn(structuredClone(cur));
+          scheduleInspection(contractId, kind, next);
           return {
             ...prev,
             inspections: {
@@ -178,28 +70,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           };
         });
       },
-      addVehicle(v) { setData(prev => (prev === null ? prev : { ...prev, vehicles: [...prev.vehicles, v] })); },
+      addVehicle(v) {
+        setData(prev => (prev === null ? prev : { ...prev, vehicles: [...prev.vehicles, v] }));
+        void api('/api/vehicles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vehicle: v }) });
+      },
       addContract(c) {
         setData(prev => (prev === null ? prev : {
           ...prev,
           contracts: [...prev.contracts, c],
           inspections: { ...prev.inspections, [c.id]: prev.inspections[c.id] ?? { remise: emptyInsp(), retour: emptyInsp() } },
         }));
+        void api('/api/contracts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contract: c }) });
       },
-      addFinance(f) { setData(prev => (prev === null ? prev : { ...prev, finances: [...prev.finances, f] })); },
+      addFinance(f) {
+        setData(prev => (prev === null ? prev : { ...prev, finances: [...prev.finances, f] }));
+        void api('/api/finances', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ finance: f }) });
+      },
       setVehicleEcheance(vehicleId, kind, iso) {
         setData(prev => (prev === null ? prev : {
           ...prev,
           vehicles: prev.vehicles.map(v => v.id === vehicleId ? { ...v, echeances: { ...v.echeances, [kind]: iso } } : v),
         }));
+        void api('/api/vehicles/echeance', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ vehicleId, kind, iso }) });
       },
       reset() {
-        try { localStorage.removeItem(KEY); localStorage.removeItem(LEGACY_KEY); } catch { /* ignore */ }
-        setStorageError(null);
-        setData(seed());
+        cancelAll();
+        void (async () => {
+          const r = await api('/api/store/reset', { method: 'POST' });
+          if (!r) return;
+          const j = await r.json().catch(() => null);
+          const repaired = j?.data ? repairStore(j.data) : null;
+          if (repaired) setData(repaired);
+          try { localStorage.removeItem(KEY); localStorage.removeItem(LEGACY_KEY); } catch { /* ignore */ }
+        })();
       },
     };
-  }, [data, storageError]);
+  }, [data, storageError, api, scheduleInspection, cancelAll]);
 
   if (store === null) {
     return (
