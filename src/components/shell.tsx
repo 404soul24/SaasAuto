@@ -41,8 +41,8 @@ function ResetControl() {
           <DialogHeader>
             <DialogTitle>Réinitialiser les données de démonstration ?</DialogTitle>
             <DialogDescription>
-              Tous les véhicules, contrats, états des lieux signés et écritures financières enregistrés dans ce
-              navigateur seront effacés et remplacés par les données de démonstration d’origine.
+              Tous les véhicules, contrats, états des lieux signés et écritures financières enregistrés sur le
+              serveur (base PostgreSQL partagée) seront effacés et remplacés par les données de démonstration d’origine.
               Cette action est irréversible : aucun retour en arrière n’est possible.
             </DialogDescription>
           </DialogHeader>

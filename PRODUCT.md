@@ -2,15 +2,11 @@
 
 <!-- impeccable:product-schema 1 -->
 
-## Platform
+## Stack decision
 
-web — see `package.json`.
-
-## Stack
-
-User-decided (2026-12-12): Next.js + Tailwind CSS + shadcn/ui. Redesign is
-prototyped screen-by-screen first (home/dashboard + inspection flow); app-wide
-rollout only after the user approves the direction.
+User-decided (2026-12-12) — see `package.json` for the actual stack. Redesign
+is prototyped screen-by-screen first (home/dashboard + inspection flow);
+app-wide rollout only after the user approves the direction.
 
 ## Users
 
