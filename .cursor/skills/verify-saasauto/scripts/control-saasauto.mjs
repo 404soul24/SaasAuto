@@ -1,8 +1,11 @@
 // verify-saasauto harness: start/stop/doctor a production instance and drive
 // mapped features with playwright-core + the ms-playwright Chromium build
 // (same browser discovery as e2e/run.mjs). Each drive uses a fresh browser
-// context, so localStorage starts empty and seed() data is deterministic
-// relative to today. Evidence goes to evidence/verify-saasauto/<scenario>/.
+// context, so localStorage starts empty. Seed data is deterministic relative
+// to today ONLY in fallback mode (no reachable DATABASE_URL) or against an
+// empty/reset DB — with a live Postgres store, /api/store wins over the fresh
+// context and mutations leak across drives (see SKILL.md Launch).
+// Evidence goes to evidence/verify-saasauto/<scenario>/.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -126,15 +129,16 @@ async function drive(scenario) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   let shot = 'final.png';
+  let shotDone = false;
   try {
     if (scenario === 'deadlines') {
       await usableHome(page);
       await page.waitForSelector('text=ÉCHÉANCES DÉPASSÉES');
       const order = await page.evaluate(() => {
         const body = document.body.innerText; const txt = s => body.indexOf(s);
-        return { overdue: txt('BB-456-BB'), upcomingLabel: txt('Visite technique'), allClear: txt('Aucune échéance dépassée ni à venir') };
+        return { overdue: txt('BB-456-BB'), upcomingLabel: txt('À VENIR ≤ 30 J'), allClear: txt('Aucune échéance dépassée ni à venir') };
       });
-      assert(order.overdue > -1 && order.overdue < order.upcomingLabel, 'overdue band precedes upcoming (BB-456-BB before technique J-20)');
+      assert(order.overdue > -1 && order.upcomingLabel > -1 && order.overdue < order.upcomingLabel, 'overdue band precedes upcoming (BB-456-BB before the À VENIR ≤ 30 J band; stamp is CSS-uppercased)');
       assert(order.allClear === -1, 'no all-clear while overdue deadlines exist');
       assert((await page.locator('text=dépassée depuis 12 j').count()) >= 1, 'most-overdue shows elapsed days (12 j, BB-456-BB technique)');
       assert((await page.locator('text=Remise bloquée — ne pas louer').count()) >= 1, 'AA-123-AA (assurance dépassée) remise CTA is blocked');
@@ -154,6 +158,8 @@ async function drive(scenario) {
       assert((await page.locator('text=Signature impossible').count()) >= 1, 'signature blocked with unassessed zones, recap visible');
       assert((await page.getByRole('button', { name: /Valider la signature client/ }).count()) === 0, 'no signature confirm while blocked');
       shot = 'recap-blocked.png';
+      await page.screenshot({ path: path.join(outDir, shot), fullPage: true }); // proving state is the open recap; the generic end-of-drive shot would be post-Escape
+      shotDone = true;
       await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
       const focusBack = await page.evaluate(() => document.activeElement?.textContent || '');
@@ -190,7 +196,7 @@ async function drive(scenario) {
       await page.waitForSelector('text=Nouveaux dommages depuis la remise');
       const diffTxt = await page.locator('#diff-title').locator('..').innerText();
       assert(diffTxt.includes('Coffre'), 'return diff shows Coffre as new damage');
-      assert(diffTxt.includes('Capot'), 'return diff shows Capot (bad at return vs RAS at remise, severity raised)');
+      assert(diffTxt.includes('Capot'), 'return diff shows Capot (Bosse sev 2 at return vs Rayure sev 1 at remise, severity raised)');
       shot = 'return-diff.png';
     } else if (scenario === 'fleet-admin') {
       await usableHome(page);
@@ -222,7 +228,7 @@ async function drive(scenario) {
     } else {
       fail(`unknown scenario "${scenario}" — use deadlines|signature-blocked|signing|return-diff|fleet-admin`);
     }
-    await page.screenshot({ path: path.join(outDir, shot), fullPage: true });
+    if (!shotDone) await page.screenshot({ path: path.join(outDir, shot), fullPage: true });
     fs.writeFileSync(path.join(outDir, 'page.txt'), await page.evaluate(() => document.body.innerText));
     say(`EVIDENCE ${path.join(outDir, shot)}`);
     say('ALL CHECKS PASS ' + scenario);

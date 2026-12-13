@@ -46,7 +46,7 @@
 | **Return diff** | On return, new damage and increased severity since handover are highlighted automatically (*« Nouveaux dommages depuis la remise »*). |
 | **Fleet (`Flotte`)** | Vehicles out on rent vs. available, with plate, client, return date, and one-click deadline regularization. |
 | **Profitability (`Rentabilité`)** | Net result per vehicle (revenue − expenses), with manual income/expense entries. |
-| **Demo data** | Ships with labelled demo data persisted in `localStorage` (key `saasauto_redesign_v1`), resettable behind a confirmation in the demo zone of the navigation. |
+| **Demo data** | Ships with labelled demo data persisted in PostgreSQL (system of record, see Database below); `localStorage` (`saasauto_redesign_v1`) is a one-time backfill source and offline mirror. Resettable behind a confirmation in the demo zone of the navigation (server-guarded). |
 
 The business rules above are pure, framework-free functions in
 [`src/lib/domain.ts`](src/lib/domain.ts) and are covered by unit tests in
@@ -59,8 +59,9 @@ The business rules above are pure, framework-free functions in
 | Framework | [Next.js 16](https://nextjs.org/) (App Router, Turbopack) |
 | Language | TypeScript 5 |
 | UI | React 19 · Tailwind CSS v4 · Radix Dialog · class-variance-authority · lucide-react |
-| State | Client store with `localStorage` persistence ([`src/lib/store.tsx`](src/lib/store.tsx)) |
-| Tests | Node test runner (domain) · Playwright-based e2e screenshots + behavioural assertions ([`e2e/run.mjs`](e2e/run.mjs)) |
+| State | Client store (`useStore()`, unchanged API) with server write-through to PostgreSQL via Route Handlers ([`src/lib/store.tsx`](src/lib/store.tsx), [`src/lib/store-server.ts`](src/lib/store-server.ts)) |
+| Database | PostgreSQL via `pg` + versioned SQL migrations ([`db/migrations/`](db/migrations/)); no DB credentials in the browser |
+| Tests | Node test runner (domain) · DB proof harness (`npm run test:db`) · Playwright-based e2e screenshots + behavioural assertions ([`e2e/run.mjs`](e2e/run.mjs)) |
 
 ## Quick Start
 
@@ -70,8 +71,18 @@ The business rules above are pure, framework-free functions in
 git clone https://github.com/404soul24/SaasAuto.git
 cd SaasAuto
 npm install
+cp .env.example .env.local   # set DATABASE_URL (+ ALLOW_RESET=1 for local demo)
+npm run db:setup             # migrations + seed demo data on an empty DB
 npm run dev
 ```
+
+Database commands: `npm run db:migrate` / `db:migrate:down` (versioned SQL in
+[`db/migrations/`](db/migrations/); `down` reverts only the last applied migration),
+`npm run db:seed` (empty DB only),
+`npm run test:db` (proof harness: migrate up/down, idempotent backfill,
+concurrent writes, guarded reset; requires `npm run build` first). For e2e against Postgres:
+`DATABASE_URL=postgresql://…/saasauto_e2e ALLOW_RESET=1 npm run test:e2e` — the truncate
+refuses unless `ALLOW_RESET=1` and the DB name ends in `_e2e`, `_test` or `_verify`.
 
 Then open:
 
@@ -88,32 +99,6 @@ Then open:
 | `npm run lint` | Run ESLint |
 | `npm test` | Domain unit tests (`test/domain.test.mjs`) |
 | `npm run test:e2e` | E2E checks — run after a build; captures desktop + mobile screenshots into `evidence/` and asserts behaviour |
-
-## Project Structure
-
-```text
-saasauto/
-├── src/
-│   ├── app/
-│   │   ├── page.tsx                 # Home counter (`/`)
-│   │   ├── home.tsx                 # Home counter sections
-│   │   ├── inspection/
-│   │   │   ├── page.tsx             # État des lieux (`/inspection`)
-│   │   │   └── inspection-client.tsx
-│   │   ├── layout.tsx
-│   │   └── globals.css
-│   ├── components/
-│   │   ├── shell.tsx                # App shell / navigation
-│   │   └── ui/                      # Button, Dialog primitives
-│   └── lib/
-│       ├── domain.ts                # Pure business rules: deadlines, signature gate, return diff, finances
-│       └── store.tsx                # Client state + localStorage persistence
-├── public/assets/                   # Logo, vehicle photos, diagram, textures
-├── evidence/                        # Screenshot evidence (e2e captures)
-├── e2e/run.mjs                      # E2E: screenshots + behavioural assertions
-├── test/domain.test.mjs             # Domain unit tests
-└── PRODUCT.md                       # Product source of truth
-```
 
 ## How It Works
 
@@ -133,8 +118,10 @@ saasauto/
 
 ## Limitations
 
-- **Demo persistence only.** Data lives in the browser's `localStorage`; there
-  is no backend or server persistence yet, and no real customer data.
+- **Demo persistence in PostgreSQL, no authentication yet.** Route Handlers
+  are open (local/demo deployment); the demo reset is refused unless
+  `ALLOW_RESET=1` and the database name contains no `prod`. No real customer
+  data yet.
 - The previous A/B guided inspection modes were dropped in the redesign and
   are not yet restored (tracked follow-up in [`PRODUCT.md`](PRODUCT.md)).
 
